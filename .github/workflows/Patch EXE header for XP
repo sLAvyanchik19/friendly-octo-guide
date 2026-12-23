@@ -1,0 +1,35 @@
+name: Build XP EXE
+on: [push]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 32-bit Python 3.4.4 for XP
+        run: |
+          $p = "/ftp/python/3.4.4/python-3.4.4.msi"
+          Invoke-WebRequest -Uri "https://python.org$p" -OutFile "py34x86.msi"
+          Start-Process msiexec.exe -ArgumentList "/i py34x86.msi /qn TARGETDIR=C:\Py34x86" -Wait
+      - name: Build EXE
+        run: |
+          $pyw = Get-ChildItem -Filter "*.pyw" | Select-Object -First 1
+          if (-not $pyw) { Write-Error "Файл .pyw не найден!"; exit 1 }
+          Copy-Item $pyw.FullName -Destination "SysHelper.pyw" -Force
+          C:\Py34x86\Scripts\pip.exe install pypiwin32==219 pyinstaller==3.2.1
+          C:\Py34x86\Scripts\pyinstaller.exe --onefile --noconsole SysHelper.pyw
+      - name: Patch EXE header for Windows XP (5.01)
+        run: |
+          $bytes = [System.IO.File]::ReadAllBytes("dist\SysHelper.exe")
+          $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+          $bytes[$peOffset + 0x40] = 5; $bytes[$peOffset + 0x41] = 0
+          $bytes[$peOffset + 0x42] = 1; $bytes[$peOffset + 0x43] = 0
+          $bytes[$peOffset + 0x48] = 5; $bytes[$peOffset + 0x49] = 0
+          $bytes[$peOffset + 0x4A] = 1; $bytes[$peOffset + 0x4B] = 0
+          [System.IO.File]::WriteAllBytes("dist\SysHelper.exe", $bytes)
+      - name: Publish EXE
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          files: dist/SysHelper.exe
