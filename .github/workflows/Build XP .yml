@@ -1,0 +1,66 @@
+name: Build SysHelper v4.0 Release
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 32-bit Python 3.4.4 (XP -> Win11 Universal)
+        run: |
+          $p = "/ftp/python/3.4.4/python-3.4.4.msi"
+          Invoke-WebRequest -Uri "https://python.org$p" -OutFile "py34x86.msi"
+          Start-Process msiexec.exe -ArgumentList "/i py34x86.msi /qn TARGETDIR=C:\Py34x86" -Wait
+      - name: Generate Pro Icon & Copy Source
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap(48, 48)
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.SmoothingMode = 'AntiAlias'
+          $rect = New-Object System.Drawing.Rectangle(2, 2, 44, 44)
+          $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, [System.Drawing.Color]::FromArgb(0, 102, 204), [System.Drawing.Color]::FromArgb(0, 51, 153), 45)
+          $g.FillEllipse($brush, $rect)
+          $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 3)
+          $g.DrawEllipse($pen, 3, 3, 42, 42)
+          $font = New-Object System.Drawing.Font("Tahoma", 14, [System.Drawing.FontStyle]::Bold)
+          $g.DrawString("SYS", $font, [System.Drawing.Brushes]::White, 3, 13)
+          $g.Dispose()
+          $icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+          $fs = New-Object System.IO.FileStream("app.ico", [System.IO.FileMode]::Create)
+          $icon.Save($fs)
+          $fs.Close()
+
+          $pyw = Get-ChildItem -Filter "*.pyw" | Select-Object -First 1
+          if (-not $pyw) { Write-Error "Файл .pyw не найден!"; exit 1 }
+          Copy-Item $pyw.FullName -Destination "SysHelper.pyw" -Force
+      - name: Build OneFile & Fast Portable Dir
+        run: |
+          C:\Py34x86\Scripts\pip.exe install pypiwin32==219 pyinstaller==3.2.1
+          C:\Py34x86\Scripts\pyinstaller.exe --onefile --noconsole --icon=app.ico --distpath=dist_onefile SysHelper.pyw
+          C:\Py34x86\Scripts\pyinstaller.exe --onedir --noconsole --icon=app.ico --distpath=dist_onedir SysHelper.pyw
+      - name: Patch PE Headers for XP (5.01) & Zip Fast Edition
+        run: |
+          function Patch-PE($file) {
+            $bytes = [System.IO.File]::ReadAllBytes($file)
+            $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+            $bytes[$peOffset + 0x40] = 5; $bytes[$peOffset + 0x41] = 0
+            $bytes[$peOffset + 0x42] = 1; $bytes[$peOffset + 0x43] = 0
+            $bytes[$peOffset + 0x48] = 5; $bytes[$peOffset + 0x49] = 0
+            $bytes[$peOffset + 0x4A] = 1; $bytes[$peOffset + 0x4B] = 0
+            [System.IO.File]::WriteAllBytes($file, $bytes)
+          }
+          Patch-PE "dist_onefile\SysHelper.exe"
+          Patch-PE "dist_onedir\SysHelper\SysHelper.exe"
+          New-Item -ItemType Directory -Path "release_files" -Force | Out-Null
+          Copy-Item "dist_onefile\SysHelper.exe" "release_files\SysHelper_v4_XP_OneFile.exe"
+          Compress-Archive -Path "dist_onedir\SysHelper\*" -DestinationPath "release_files\SysHelper_v4_Win8_10_11_Fast.zip"
+      - name: Publish Release v4.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v4.${{ github.run_number }}
+          files: |
+            release_files/SysHelper_v4_XP_OneFile.exe
+            release_files/SysHelper_v4_Win8_10_11_Fast.zip
