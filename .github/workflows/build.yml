@@ -1,0 +1,22 @@
+name: Build XP EXE
+on: [push]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python 3.4.4 (32-bit for XP)
+        run: |
+          curl.exe -L -o python34.msi https://python.org
+          Start-Process msiexec.exe -ArgumentList "/i python34.msi /qn TARGETDIR=C:\Python34" -Wait
+      - name: Build EXE
+        run: |
+          C:\Python34\Scripts\pip.exe install pypiwin32==219 pyinstaller==3.2.1
+          C:\Python34\Scripts\pyinstaller.exe --onefile --noconsole *.pyw
+      - name: Publish EXE
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          files: dist/*.exe
