@@ -1,5 +1,7 @@
 name: Build XP EXE
-on: [push]
+on:
+  push:
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -16,9 +18,9 @@ jobs:
         run: |
           $pyw = Get-ChildItem -Filter "*.pyw" | Select-Object -First 1
           if (-not $pyw) { Write-Error "Файл .pyw не найден!"; exit 1 }
-          Copy-Item $pyw.FullName -Destination "SysHelper.pyw" -Force
+          Copy-Item $pyw.FullName -Destination "SysHelper.py" -Force
           C:\Py34x86\Scripts\pip.exe install pypiwin32==219 pyinstaller==3.2.1
-          C:\Py34x86\Scripts\pyinstaller.exe --onefile --noconsole SysHelper.pyw
+          C:\Py34x86\Scripts\pyinstaller.exe --onefile SysHelper.py
       - name: Patch EXE header for Windows XP (5.01)
         run: |
           $bytes = [System.IO.File]::ReadAllBytes("dist\SysHelper.exe")
