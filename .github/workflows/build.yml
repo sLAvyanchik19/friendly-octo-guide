@@ -7,17 +7,19 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Python 3.4.4 (32-bit for XP)
-        run: |
-          $url = "https://python.org" + "python-3.4.4.msi"
-          Invoke-WebRequest -Uri $url -OutFile "python34.msi"
-          Start-Process msiexec.exe -ArgumentList "/i python34.msi /qn TARGETDIR=C:\Python34" -Wait
+      - name: Setup Python 3.7 (32-bit)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.7.9'
+          architecture: 'x86'
       - name: Build EXE
         run: |
-          C:\Python34\Scripts\pip.exe install pypiwin32==219 pyinstaller==3.2.1
-          C:\Python34\Scripts\pyinstaller.exe --onefile --noconsole *.pyw
+          python -m pip install --upgrade pip
+          pip install pyinstaller==4.5.1
+          pyinstaller --onefile --noconsole *.pyw
       - name: Publish EXE
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.${{ github.run_number }}
           files: dist/*.exe
+
