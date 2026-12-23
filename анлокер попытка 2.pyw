@@ -733,7 +733,6 @@ class SystemUnlockerApp:
                 winreg.CloseKey(key)
             except Exception: pass
 
-        # Проверка папок Startup
         startup_dirs = [
             ("Startup User", os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup")),
             ("Startup Common", os.path.join(os.environ.get("ALLUSERSPROFILE", ""), r"Start Menu\Programs\Startup")),
@@ -747,7 +746,6 @@ class SystemUnlockerApp:
                     if fn.lower() == "desktop.ini": continue
                     items.append((label, fn, os.path.join(sdir, fn)))
 
-        # Проверка перехватчиков IFEO Debugger
         ifeo_base = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options"
         try:
             k_ifeo = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, ifeo_base, 0, winreg.KEY_READ)
@@ -766,7 +764,6 @@ class SystemUnlockerApp:
             winreg.CloseKey(k_ifeo)
         except Exception: pass
 
-        # Проверка Планировщика задач (schtasks)
         try:
             p = subprocess.Popen("schtasks /query /fo CSV /nh", shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             out, _ = p.communicate()
@@ -824,4 +821,19 @@ class SystemUnlockerApp:
         scroll_y.config(command=self.tree_tasks.yview)
         self.tree_tasks.heading("pid", text="PID")
         self.tree_tasks.heading("name", text="Имя процесса")
-        self.tree_tasks.heading("path", text="Путь к исполняемому файлу (Двойной клик -> Модули
+        self.tree_tasks.heading("path", text="Путь к исполняемому файлу (Двойной клик -> Модули DLL)")
+        self.tree_tasks.column("pid", width=65, anchor="center")
+        self.tree_tasks.column("name", width=165)
+        self.tree_tasks.column("path", width=530)
+        self.tree_tasks.tag_configure("system", background="#FFCDD2", foreground="#8B0000")
+        self.tree_tasks.tag_configure("normal", background="#E8F5E9", foreground="#1B5E20")
+        self.tree_tasks.tag_configure("suspect", background="#FFE082", foreground="#8D4004")
+        self.tree_tasks.bind("<Double-1>", lambda e: self.inspect_process_dlls())
+        self.tree_tasks.pack(side="left", fill="both", expand=True)
+
+        btn_frame = tk.Frame(self.tab_tasks)
+        btn_frame.pack(pady=5)
+        tk.Button(btn_frame, text="Обновить процессы", width=17, command=self.load_tasks).pack(side="left", padx=4)
+        tk.Button(btn_frame, text="Инспектор DLL", bg="#1565C0", fg="white", width=16, command=self.inspect_process_dlls).pack(side="left", padx=4)
+        tk.Button(btn_frame, text="Убить + Карантин", bg="#E65100", fg="white", width=18, command=lambda: self.kill_task(quarantine=True)).pack(side="left", padx=4)
+        tk.Button(btn_frame, text="Завершить процесс", bg="#c62828", fg="white", width=
