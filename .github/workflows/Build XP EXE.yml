@@ -1,4 +1,4 @@
-name: Build XP EXE
+name: Build Universal Windows EXE
 on:
   push:
   workflow_dispatch:
@@ -9,12 +9,12 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - name: Install 32-bit Python 3.4.4 for XP
+      - name: Install 32-bit Python 3.4.4 (XP -> Win11 Universal)
         run: |
           $p = "/ftp/python/3.4.4/python-3.4.4.msi"
           Invoke-WebRequest -Uri "https://python.org$p" -OutFile "py34x86.msi"
           Start-Process msiexec.exe -ArgumentList "/i py34x86.msi /qn TARGETDIR=C:\Py34x86" -Wait
-      - name: Build XP Wrapper with Native WinAPI Process Enumerator
+      - name: Build Universal Wrapper (XP / 7 / 8.1 / 10 / 11)
         run: |
           Add-Type -AssemblyName System.Drawing
           $bmp = New-Object System.Drawing.Bitmap(48, 48)
@@ -25,8 +25,8 @@ jobs:
           $g.FillEllipse($brush, $rect)
           $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 3)
           $g.DrawEllipse($pen, 3, 3, 42, 42)
-          $font = New-Object System.Drawing.Font("Tahoma", 18, [System.Drawing.FontStyle]::Bold)
-          $g.DrawString("XP", $font, [System.Drawing.Brushes]::White, 5, 10)
+          $font = New-Object System.Drawing.Font("Tahoma", 14, [System.Drawing.FontStyle]::Bold)
+          $g.DrawString("SYS", $font, [System.Drawing.Brushes]::White, 3, 13)
           $g.Dispose()
           $icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
           $fs = New-Object System.IO.FileStream("app.ico", [System.IO.FileMode]::Create)
@@ -40,10 +40,20 @@ jobs:
           $header = @"
           import ctypes
           from ctypes import wintypes
+          import os, sys, time
           import tkinter as tk
-          import time
 
-          def enable_debug_privilege():
+          def ensure_admin_and_debug():
+              try:
+                  ver = sys.getwindowsversion()
+                  if ver.major >= 6:
+                      if not ctypes.windll.shell32.IsUserAnAdmin():
+                          params = " ".join(['"{0}"'.format(a) for a in sys.argv[1:]])
+                          res = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, None, 1)
+                          if res > 32:
+                              sys.exit(0)
+              except Exception:
+                  pass
               try:
                   hToken = ctypes.c_void_p()
                   if ctypes.windll.advapi32.OpenProcessToken(ctypes.windll.kernel32.GetCurrentProcess(), 0x0020 | 0x0008, ctypes.byref(hToken)):
@@ -59,28 +69,30 @@ jobs:
               except Exception:
                   pass
 
-          enable_debug_privilege()
+          ensure_admin_and_debug()
 
           def show_splash():
               sp = tk.Tk()
               sp.overrideredirect(True)
-              w, h = 340, 140
+              sp.attributes("-topmost", True)
+              w, h = 350, 145
               sw, sh = sp.winfo_screenwidth(), sp.winfo_screenheight()
               sp.geometry('%dx%d+%d+%d' % (w, h, (sw - w)//2, (sh - h)//2))
               sp.configure(bg='#ECE9D8', highlightbackground='#0054E3', highlightthickness=2)
-              tk.Label(sp, text='SysHelper Ultimate — Windows XP', font=('Tahoma', 11, 'bold'), bg='#0054E3', fg='white', pady=6).pack(fill='x')
-              lbl = tk.Label(sp, text='Инициализация WinAPI ядра...', font=('Tahoma', 9), bg='#ECE9D8', fg='#222222')
+              tk.Label(sp, text='SysHelper Ultimate — Universal Edition', font=('Tahoma', 10, 'bold'), bg='#0054E3', fg='white', pady=6).pack(fill='x')
+              lbl = tk.Label(sp, text='Определение версии Windows...', font=('Tahoma', 9), bg='#ECE9D8', fg='#222222')
               lbl.pack(pady=(18, 8))
-              bar_bg = tk.Frame(sp, bg='#FFFFFF', bd=1, relief='sunken', width=280, height=18)
+              bar_bg = tk.Frame(sp, bg='#FFFFFF', bd=1, relief='sunken', width=290, height=18)
               bar_bg.pack()
               bar = tk.Frame(bar_bg, bg='#38B000', width=10, height=16)
               bar.place(x=1, y=1)
-              for i in range(1, 29):
+              for i in range(1, 30):
                   bar.config(width=i*10)
-                  if i == 10: lbl.config(text='Активация SeDebugPrivilege...')
-                  if i == 20: lbl.config(text='Загрузка модулей защиты...')
+                  if i == 10: lbl.config(text='Активация привилегий ядра (SeDebugPrivilege)...')
+                  if i == 20: lbl.config(text='Запуск графического интерфейса...')
                   sp.update()
-                  time.sleep(0.025)
+                  time.sleep(0.02)
+              sp.quit()
               sp.destroy()
 
           try:
@@ -106,8 +118,13 @@ jobs:
                   ("szExeFile", ctypes.c_wchar * 260)
               ]
 
-          def winapi_get_process_list(self):
+          def winapi_get_process_list_universal(self):
               procs = []
+              is_vista_plus = False
+              try:
+                  is_vista_plus = (sys.getwindowsversion().major >= 6)
+              except Exception:
+                  pass
               hSnap = ctypes.windll.kernel32.CreateToolhelp32Snapshot(0x00000002, 0)
               if hSnap == -1 or hSnap == 0xFFFFFFFF:
                   return procs
@@ -121,11 +138,19 @@ jobs:
                           name = "System Idle Process"
                       exe_path = ""
                       if pid > 4:
-                          hProc = ctypes.windll.kernel32.OpenProcess(0x0400 | 0x0010, False, pid)
+                          access = 0x1000 if is_vista_plus else (0x0400 | 0x0010)
+                          hProc = ctypes.windll.kernel32.OpenProcess(access, False, pid)
+                          if not hProc and is_vista_plus:
+                              hProc = ctypes.windll.kernel32.OpenProcess(0x0400 | 0x0010, False, pid)
                           if hProc:
                               buf = ctypes.create_unicode_buffer(260)
-                              if ctypes.windll.psapi.GetModuleFileNameExW(hProc, None, buf, 260):
-                                  exe_path = buf.value
+                              if is_vista_plus and hasattr(ctypes.windll.kernel32, "QueryFullProcessImageNameW"):
+                                  sz = wintypes.DWORD(260)
+                                  if ctypes.windll.kernel32.QueryFullProcessImageNameW(hProc, 0, buf, ctypes.byref(sz)):
+                                      exe_path = buf.value
+                              if not exe_path:
+                                  if ctypes.windll.psapi.GetModuleFileNameExW(hProc, None, buf, 260):
+                                      exe_path = buf.value
                               ctypes.windll.kernel32.CloseHandle(hProc)
                       procs.append((str(pid), name, exe_path))
                       if not ctypes.windll.kernel32.Process32NextW(hSnap, ctypes.byref(pe)):
@@ -134,7 +159,8 @@ jobs:
               return procs
 
           try:
-              SystemUnlockerApp.get_process_list_universal = winapi_get_process_list
+              SystemUnlockerApp.get_process_list_universal = winapi_get_process_list_universal
+              check_admin_modern_windows = lambda: None
           except Exception:
               pass
           "@
@@ -151,7 +177,7 @@ jobs:
         run: |
           C:\Py34x86\Scripts\pip.exe install pypiwin32==219 pyinstaller==3.2.1
           C:\Py34x86\Scripts\pyinstaller.exe --onefile --noconsole --icon=app.ico SysHelper.pyw
-      - name: Patch EXE header for Windows XP (5.01)
+      - name: Patch EXE header for Universal Windows (5.01)
         run: |
           $bytes = [System.IO.File]::ReadAllBytes("dist\SysHelper.exe")
           $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
@@ -160,8 +186,8 @@ jobs:
           $bytes[$peOffset + 0x48] = 5; $bytes[$peOffset + 0x49] = 0
           $bytes[$peOffset + 0x4A] = 1; $bytes[$peOffset + 0x4B] = 0
           [System.IO.File]::WriteAllBytes("dist\SysHelper.exe", $bytes)
-      - name: Publish EXE
+      - name: Publish Universal EXE
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.${{ github.run_number }}
+          tag_name: v2.${{ github.run_number }}
           files: dist/SysHelper.exe
