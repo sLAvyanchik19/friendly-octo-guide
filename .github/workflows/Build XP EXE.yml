@@ -14,7 +14,7 @@ jobs:
           $p = "/ftp/python/3.4.4/python-3.4.4.msi"
           Invoke-WebRequest -Uri "https://python.org$p" -OutFile "py34x86.msi"
           Start-Process msiexec.exe -ArgumentList "/i py34x86.msi /qn TARGETDIR=C:\Py34x86" -Wait
-      - name: Build Universal Wrapper (XP / 7 / 8.1 / 10 / 11)
+      - name: Build Universal Wrapper (Fast Win 8.1/10/11 + XP)
         run: |
           Add-Type -AssemblyName System.Drawing
           $bmp = New-Object System.Drawing.Bitmap(48, 48)
@@ -130,29 +130,20 @@ jobs:
 
           _orig_init = SystemUnlockerApp.__init__
           def _patched_init(self, root):
-              root.withdraw()
-              sp = tk.Toplevel(root)
-              sp.overrideredirect(True)
-              sp.attributes("-topmost", True)
-              w, h = 350, 145
-              sw, sh = sp.winfo_screenwidth(), sp.winfo_screenheight()
-              sp.geometry('%dx%d+%d+%d' % (w, h, (sw - w)//2, (sh - h)//2))
-              sp.configure(bg='#ECE9D8', highlightbackground='#0054E3', highlightthickness=2)
-              tk.Label(sp, text='SysHelper Ultimate — Universal Edition', font=('Tahoma', 10, 'bold'), bg='#0054E3', fg='white', pady=6).pack(fill='x')
-              lbl = tk.Label(sp, text='Инициализация модулей защиты...', font=('Tahoma', 9), bg='#ECE9D8', fg='#222222')
-              lbl.pack(pady=(18, 8))
-              bar_bg = tk.Frame(sp, bg='#FFFFFF', bd=1, relief='sunken', width=290, height=18)
-              bar_bg.pack()
-              bar = tk.Frame(bar_bg, bg='#38B000', width=10, height=16)
-              bar.place(x=1, y=1)
-              for i in range(1, 30):
-                  bar.config(width=i*10)
-                  if i == 15: lbl.config(text='Чтение системных процессов и реестра...')
-                  sp.update()
-                  time.sleep(0.015)
               _orig_init(self, root)
-              sp.destroy()
-              root.deiconify()
+              try:
+                  sp = tk.Toplevel(root)
+                  sp.overrideredirect(True)
+                  sp.attributes("-topmost", True)
+                  w, h = 340, 120
+                  sw, sh = sp.winfo_screenwidth(), sp.winfo_screenheight()
+                  sp.geometry('%dx%d+%d+%d' % (w, h, (sw - w)//2, (sh - h)//2))
+                  sp.configure(bg='#ECE9D8', highlightbackground='#0054E3', highlightthickness=2)
+                  tk.Label(sp, text='SysHelper Ultimate — Готов к работе', font=('Tahoma', 10, 'bold'), bg='#0054E3', fg='white', pady=6).pack(fill='x')
+                  tk.Label(sp, text='Модули защиты и мониторинг WinAPI активны', font=('Tahoma', 9), bg='#ECE9D8', fg='#222222').pack(pady=22)
+                  root.after(700, sp.destroy)
+              except Exception:
+                  pass
 
           try:
               SystemUnlockerApp.get_process_list_universal = winapi_get_process_list_universal
@@ -170,21 +161,31 @@ jobs:
               $patchedCode = $header + "`r`n" + $userCode + "`r`n" + $footer
           }
           [System.IO.File]::WriteAllText("SysHelper.pyw", $patchedCode, [System.Text.Encoding]::UTF8)
-      - name: Build EXE
+      - name: Build OneFile & Fast Portable Dir
         run: |
           C:\Py34x86\Scripts\pip.exe install pypiwin32==219 pyinstaller==3.2.1
-          C:\Py34x86\Scripts\pyinstaller.exe --onefile --noconsole --icon=app.ico SysHelper.pyw
-      - name: Patch EXE header for Universal Windows (5.01)
+          C:\Py34x86\Scripts\pyinstaller.exe --onefile --noconsole --icon=app.ico --distpath=dist_onefile SysHelper.pyw
+          C:\Py34x86\Scripts\pyinstaller.exe --onedir --noconsole --icon=app.ico --distpath=dist_onedir SysHelper.pyw
+      - name: Patch PE Headers for XP (5.01) & Zip Fast Edition
         run: |
-          $bytes = [System.IO.File]::ReadAllBytes("dist\SysHelper.exe")
-          $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
-          $bytes[$peOffset + 0x40] = 5; $bytes[$peOffset + 0x41] = 0
-          $bytes[$peOffset + 0x42] = 1; $bytes[$peOffset + 0x43] = 0
-          $bytes[$peOffset + 0x48] = 5; $bytes[$peOffset + 0x49] = 0
-          $bytes[$peOffset + 0x4A] = 1; $bytes[$peOffset + 0x4B] = 0
-          [System.IO.File]::WriteAllBytes("dist\SysHelper.exe", $bytes)
-      - name: Publish Universal EXE
+          function Patch-PE($file) {
+            $bytes = [System.IO.File]::ReadAllBytes($file)
+            $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+            $bytes[$peOffset + 0x40] = 5; $bytes[$peOffset + 0x41] = 0
+            $bytes[$peOffset + 0x42] = 1; $bytes[$peOffset + 0x43] = 0
+            $bytes[$peOffset + 0x48] = 5; $bytes[$peOffset + 0x49] = 0
+            $bytes[$peOffset + 0x4A] = 1; $bytes[$peOffset + 0x4B] = 0
+            [System.IO.File]::WriteAllBytes($file, $bytes)
+          }
+          Patch-PE "dist_onefile\SysHelper.exe"
+          Patch-PE "dist_onedir\SysHelper\SysHelper.exe"
+          New-Item -ItemType Directory -Path "release_files" -Force | Out-Null
+          Copy-Item "dist_onefile\SysHelper.exe" "release_files\SysHelper_XP_OneFile.exe"
+          Compress-Archive -Path "dist_onedir\SysHelper\*" -DestinationPath "release_files\SysHelper_Win8_10_11_Fast.zip"
+      - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.${{ github.run_number }}
-          files: dist/SysHelper.exe
+          tag_name: v3.${{ github.run_number }}
+          files: |
+            release_files/SysHelper_XP_OneFile.exe
+            release_files/SysHelper_Win8_10_11_Fast.zip
