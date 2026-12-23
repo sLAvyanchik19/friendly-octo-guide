@@ -14,13 +14,66 @@ jobs:
           $p = "/ftp/python/3.4.4/python-3.4.4.msi"
           Invoke-WebRequest -Uri "https://python.org$p" -OutFile "py34x86.msi"
           Start-Process msiexec.exe -ArgumentList "/i py34x86.msi /qn TARGETDIR=C:\Py34x86" -Wait
-      - name: Build EXE
+      - name: Generate XP Style Icon & Splash Wrapper
         run: |
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap(48, 48)
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.SmoothingMode = 'AntiAlias'
+          $rect = New-Object System.Drawing.Rectangle(2, 2, 44, 44)
+          $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, [System.Drawing.Color]::FromArgb(0, 102, 204), [System.Drawing.Color]::FromArgb(0, 51, 153), 45)
+          $g.FillEllipse($brush, $rect)
+          $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 3)
+          $g.DrawEllipse($pen, 3, 3, 42, 42)
+          $font = New-Object System.Drawing.Font("Tahoma", 18, [System.Drawing.FontStyle]::Bold)
+          $g.DrawString("XP", $font, [System.Drawing.Brushes]::White, 5, 10)
+          $g.Dispose()
+          $icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+          $fs = New-Object System.IO.FileStream("app.ico", [System.IO.FileMode]::Create)
+          $icon.Save($fs)
+          $fs.Close()
+
           $pyw = Get-ChildItem -Filter "*.pyw" | Select-Object -First 1
           if (-not $pyw) { Write-Error "Файл .pyw не найден!"; exit 1 }
-          Copy-Item $pyw.FullName -Destination "SysHelper.py" -Force
+          $userCode = [System.IO.File]::ReadAllText($pyw.FullName, [System.Text.Encoding]::UTF8)
+
+          $splash = @"
+          import tkinter as tk
+          import time
+
+          def show_splash():
+              sp = tk.Tk()
+              sp.overrideredirect(True)
+              w, h = 340, 140
+              sw, sh = sp.winfo_screenwidth(), sp.winfo_screenheight()
+              sp.geometry('%dx%d+%d+%d' % (w, h, (sw - w)//2, (sh - h)//2))
+              sp.configure(bg='#ECE9D8', highlightbackground='#0054E3', highlightthickness=2)
+              tk.Label(sp, text='Системный помощник Windows XP', font=('Tahoma', 11, 'bold'), bg='#0054E3', fg='white', pady=6).pack(fill='x')
+              lbl = tk.Label(sp, text='Инициализация компонентов...', font=('Tahoma', 9), bg='#ECE9D8', fg='#222222')
+              lbl.pack(pady=(18, 8))
+              bar_bg = tk.Frame(sp, bg='#FFFFFF', bd=1, relief='sunken', width=280, height=18)
+              bar_bg.pack()
+              bar = tk.Frame(bar_bg, bg='#38B000', width=10, height=16)
+              bar.place(x=1, y=1)
+              for i in range(1, 29):
+                  bar.config(width=i*10)
+                  if i == 10: lbl.config(text='Проверка системных служб...')
+                  if i == 20: lbl.config(text='Запуск интерфейса...')
+                  sp.update()
+                  time.sleep(0.03)
+              sp.destroy()
+
+          try:
+              show_splash()
+          except Exception:
+              pass
+
+          "@
+          [System.IO.File]::WriteAllText("SysHelper.pyw", $splash + "`r`n" + $userCode, [System.Text.Encoding]::UTF8)
+      - name: Build EXE
+        run: |
           C:\Py34x86\Scripts\pip.exe install pypiwin32==219 pyinstaller==3.2.1
-          C:\Py34x86\Scripts\pyinstaller.exe --onefile SysHelper.py
+          C:\Py34x86\Scripts\pyinstaller.exe --onefile --noconsole --icon=app.ico SysHelper.pyw
       - name: Patch EXE header for Windows XP (5.01)
         run: |
           $bytes = [System.IO.File]::ReadAllBytes("dist\SysHelper.exe")
