@@ -51,7 +51,7 @@ jobs:
                           params = " ".join(['"{0}"'.format(a) for a in sys.argv[1:]])
                           res = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, None, 1)
                           if res > 32:
-                              sys.exit(0)
+                              os._exit(0)
               except Exception:
                   pass
               try:
@@ -70,36 +70,6 @@ jobs:
                   pass
 
           ensure_admin_and_debug()
-
-          def show_splash():
-              sp = tk.Tk()
-              sp.overrideredirect(True)
-              sp.attributes("-topmost", True)
-              w, h = 350, 145
-              sw, sh = sp.winfo_screenwidth(), sp.winfo_screenheight()
-              sp.geometry('%dx%d+%d+%d' % (w, h, (sw - w)//2, (sh - h)//2))
-              sp.configure(bg='#ECE9D8', highlightbackground='#0054E3', highlightthickness=2)
-              tk.Label(sp, text='SysHelper Ultimate — Universal Edition', font=('Tahoma', 10, 'bold'), bg='#0054E3', fg='white', pady=6).pack(fill='x')
-              lbl = tk.Label(sp, text='Определение версии Windows...', font=('Tahoma', 9), bg='#ECE9D8', fg='#222222')
-              lbl.pack(pady=(18, 8))
-              bar_bg = tk.Frame(sp, bg='#FFFFFF', bd=1, relief='sunken', width=290, height=18)
-              bar_bg.pack()
-              bar = tk.Frame(bar_bg, bg='#38B000', width=10, height=16)
-              bar.place(x=1, y=1)
-              for i in range(1, 30):
-                  bar.config(width=i*10)
-                  if i == 10: lbl.config(text='Активация привилегий ядра (SeDebugPrivilege)...')
-                  if i == 20: lbl.config(text='Запуск графического интерфейса...')
-                  sp.update()
-                  time.sleep(0.02)
-              sp.quit()
-              sp.destroy()
-
-          try:
-              show_splash()
-          except Exception:
-              pass
-
           "@
 
           $footer = @"
@@ -158,8 +128,35 @@ jobs:
               ctypes.windll.kernel32.CloseHandle(hSnap)
               return procs
 
+          _orig_init = SystemUnlockerApp.__init__
+          def _patched_init(self, root):
+              root.withdraw()
+              sp = tk.Toplevel(root)
+              sp.overrideredirect(True)
+              sp.attributes("-topmost", True)
+              w, h = 350, 145
+              sw, sh = sp.winfo_screenwidth(), sp.winfo_screenheight()
+              sp.geometry('%dx%d+%d+%d' % (w, h, (sw - w)//2, (sh - h)//2))
+              sp.configure(bg='#ECE9D8', highlightbackground='#0054E3', highlightthickness=2)
+              tk.Label(sp, text='SysHelper Ultimate — Universal Edition', font=('Tahoma', 10, 'bold'), bg='#0054E3', fg='white', pady=6).pack(fill='x')
+              lbl = tk.Label(sp, text='Инициализация модулей защиты...', font=('Tahoma', 9), bg='#ECE9D8', fg='#222222')
+              lbl.pack(pady=(18, 8))
+              bar_bg = tk.Frame(sp, bg='#FFFFFF', bd=1, relief='sunken', width=290, height=18)
+              bar_bg.pack()
+              bar = tk.Frame(bar_bg, bg='#38B000', width=10, height=16)
+              bar.place(x=1, y=1)
+              for i in range(1, 30):
+                  bar.config(width=i*10)
+                  if i == 15: lbl.config(text='Чтение системных процессов и реестра...')
+                  sp.update()
+                  time.sleep(0.015)
+              _orig_init(self, root)
+              sp.destroy()
+              root.deiconify()
+
           try:
               SystemUnlockerApp.get_process_list_universal = winapi_get_process_list_universal
+              SystemUnlockerApp.__init__ = _patched_init
               check_admin_modern_windows = lambda: None
           except Exception:
               pass
